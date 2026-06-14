@@ -1,9 +1,13 @@
+// ============================================================
+// screens/CourseDetailScreen.tsx
+// Detail mata kuliah + Share, WhatsApp, Email, Maps
+// ============================================================
+
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { useState } from "react";
-import { Alert, Linking, Share, StyleSheet, View } from "react-native";
-import { Button, Card, Text, useTheme } from "react-native-paper";
+import { Alert, Linking, ScrollView, Share, StyleSheet, View } from "react-native";
+import { Button, Card, Chip, Divider, Text, useTheme } from "react-native-paper";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { registerCourse } from "../services/storage";
 import { RootStackParamList } from "../types";
 
 type Props = NativeStackScreenProps<RootStackParamList, "CourseDetailScreen">;
@@ -11,100 +15,232 @@ type Props = NativeStackScreenProps<RootStackParamList, "CourseDetailScreen">;
 export function CourseDetailScreen({ route, navigation }: Props) {
   const { course } = route.params;
   const theme = useTheme();
-  const [saving, setSaving] = useState(false);
+  const [loadingAction, setLoadingAction] = useState<string | null>(null);
 
-  const handleRegister = async () => {
-    setSaving(true);
-    const result = await registerCourse(course);
-    setSaving(false);
-
-    Alert.alert(result.success ? "Berhasil" : "Informasi", result.message, [
-      { text: "OK", onPress: () => result.success && navigation.goBack() },
-    ]);
-  };
-
+  // ── Share Mata Kuliah ─────────────────────────────────────
   const handleShare = async () => {
     try {
-      await Share.share({ message: `Saya mengambil mata kuliah ${course.nama} semester ini.` });
+      await Share.share({
+        message:
+          `📚 Mata Kuliah: ${course.nama}\n` +
+          `🔑 Kode: ${course.kode} | ${course.sks} SKS\n` +
+          `👨‍🏫 Dosen: ${course.dosen}\n` +
+          (course.catatan ? `📝 Catatan: ${course.catatan}\n` : "") +
+          `\nDibagikan dari EduGuide App`,
+        title: `Info Mata Kuliah – ${course.nama}`,
+      });
     } catch (error) {
-      console.warn(error);
+      console.warn("Share error:", error);
     }
   };
 
-  const handleCall = async () => {
-    const phoneUrl = "tel:+6281234567890";
+  // ── WhatsApp ke Dosen ─────────────────────────────────────
+  const handleWhatsApp = async () => {
+    setLoadingAction("wa");
     const waUrl = "https://wa.me/6281234567890";
-
     try {
-      const supported = await Linking.canOpenURL(phoneUrl);
-      await Linking.openURL(supported ? phoneUrl : waUrl);
-    } catch {
-      try {
+      const supported = await Linking.canOpenURL(waUrl);
+      if (supported) {
         await Linking.openURL(waUrl);
-      } catch {
-        Alert.alert("Tidak dapat menghubungi dosen saat ini.");
+      } else {
+        Alert.alert(
+          "WhatsApp tidak ditemukan",
+          "Pastikan WhatsApp terinstall di perangkat Anda."
+        );
       }
+    } catch {
+      Alert.alert("Gagal membuka WhatsApp.");
+    } finally {
+      setLoadingAction(null);
+    }
+  };
+
+  // ── Email ke Dosen ────────────────────────────────────────
+  const handleEmail = async () => {
+    setLoadingAction("email");
+    const emailUrl = `mailto:dosen@kampus.ac.id?subject=Pertanyaan%20${encodeURIComponent(course.nama)}&body=Halo%20${encodeURIComponent(course.dosen)},`;
+    try {
+      const supported = await Linking.canOpenURL(emailUrl);
+      if (supported) {
+        await Linking.openURL(emailUrl);
+      } else {
+        Alert.alert(
+          "Email gagal dibuka",
+          "Periksa aplikasi email di perangkat Anda."
+        );
+      }
+    } catch {
+      Alert.alert("Gagal membuka aplikasi email.");
+    } finally {
+      setLoadingAction(null);
+    }
+  };
+
+  // ── Google Maps ───────────────────────────────────────────
+  const handleMaps = async () => {
+    setLoadingAction("maps");
+    const mapsUrl =
+      "https://maps.google.com/?q=Universitas+Islam+Riau";
+    try {
+      await Linking.openURL(mapsUrl);
+    } catch {
+      Alert.alert("Gagal membuka Maps.");
+    } finally {
+      setLoadingAction(null);
     }
   };
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: theme.colors.background }]} edges={["top"]}>
-      <View style={styles.header}>
-        <Text variant="headlineMedium">{course.nama}</Text>
-        <Text variant="bodyMedium" style={styles.subtitle}>{course.kode} • {course.sks} SKS</Text>
-      </View>
-      <Card style={styles.detailCard}> 
-        <Card.Content>
-          <Text variant="titleLarge">Dosen</Text>
-          <Text variant="bodyLarge" style={styles.value}>{course.dosen}</Text>
-          <Text variant="titleLarge" style={styles.section}>Deskripsi</Text>
-          <Text variant="bodyMedium" style={styles.description}>{course.deskripsi}</Text>
-        </Card.Content>
-      </Card>
+    <SafeAreaView
+      style={[styles.container, { backgroundColor: theme.colors.background }]}
+      edges={["top"]}
+    >
+      <ScrollView showsVerticalScrollIndicator={false}>
+        {/* Back Button */}
+        <Button
+          icon="arrow-left"
+          mode="text"
+          onPress={() => navigation.goBack()}
+          style={styles.backBtn}
+          compact
+        >
+          Kembali
+        </Button>
 
-      <View style={styles.actionArea}>
-        <Button mode="contained" onPress={handleRegister} loading={saving} style={styles.button}>Daftar Mata Kuliah</Button>
-        <Button mode="contained" onPress={handleCall} style={styles.button}>Hubungi Dosen</Button>
-        <Button mode="outlined" onPress={handleShare} style={styles.button}>Bagikan Mata Kuliah</Button>
-      </View>
+        {/* Header */}
+        <View style={styles.header}>
+          <Text variant="headlineMedium" style={{ color: theme.colors.onSurface }}>
+            {course.nama}
+          </Text>
+          <View style={styles.chipRow}>
+            <Chip icon="identifier" compact style={styles.chip}>
+              {course.kode}
+            </Chip>
+            <Chip icon="school" compact style={styles.chip}>
+              {course.sks} SKS
+            </Chip>
+          </View>
+        </View>
+
+        {/* Detail Card */}
+        <Card style={[styles.detailCard, { backgroundColor: theme.colors.surface }]}>
+          <Card.Content>
+            {/* Dosen */}
+            <Text variant="labelLarge" style={{ color: theme.colors.secondary }}>
+              Dosen Pengampu
+            </Text>
+            <Text
+              variant="titleMedium"
+              style={[styles.value, { color: theme.colors.onSurface }]}
+            >
+              {course.dosen}
+            </Text>
+
+            <Divider style={styles.divider} />
+
+            {/* Deskripsi */}
+            {course.deskripsi ? (
+              <>
+                <Text variant="labelLarge" style={{ color: theme.colors.secondary }}>
+                  Deskripsi
+                </Text>
+                <Text
+                  variant="bodyMedium"
+                  style={[styles.value, { color: theme.colors.onSurface }]}
+                >
+                  {course.deskripsi}
+                </Text>
+                <Divider style={styles.divider} />
+              </>
+            ) : null}
+
+            {/* Catatan */}
+            {course.catatan ? (
+              <>
+                <Text variant="labelLarge" style={{ color: theme.colors.secondary }}>
+                  Catatan
+                </Text>
+                <Text
+                  variant="bodyMedium"
+                  style={[styles.value, { color: theme.colors.onSurface }]}
+                >
+                  {course.catatan}
+                </Text>
+              </>
+            ) : null}
+          </Card.Content>
+        </Card>
+
+        {/* Action Buttons */}
+        <View style={styles.actionArea}>
+          <Text
+            variant="titleSmall"
+            style={[styles.sectionLabel, { color: theme.colors.secondary }]}
+          >
+            AKSI
+          </Text>
+
+          <Button
+            mode="contained"
+            icon="share-variant"
+            onPress={handleShare}
+            style={styles.button}
+          >
+            Bagikan Mata Kuliah
+          </Button>
+
+          <Button
+            mode="contained-tonal"
+            icon="whatsapp"
+            onPress={handleWhatsApp}
+            style={styles.button}
+            loading={loadingAction === "wa"}
+            disabled={loadingAction !== null}
+          >
+            Hubungi via WhatsApp
+          </Button>
+
+          <Button
+            mode="contained-tonal"
+            icon="email"
+            onPress={handleEmail}
+            style={styles.button}
+            loading={loadingAction === "email"}
+            disabled={loadingAction !== null}
+          >
+            Kirim Email Dosen
+          </Button>
+
+          <Button
+            mode="outlined"
+            icon="map-marker"
+            onPress={handleMaps}
+            style={styles.button}
+            loading={loadingAction === "maps"}
+            disabled={loadingAction !== null}
+          >
+            Lihat Lokasi Kampus
+          </Button>
+        </View>
+      </ScrollView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  header: {
-    padding: 20,
-  },
-  subtitle: {
-    color: "#707070",
-    marginTop: 4,
-  },
+  container: { flex: 1 },
+  backBtn: { marginLeft: 8, marginTop: 8, alignSelf: "flex-start" },
+  header: { paddingHorizontal: 20, paddingBottom: 16 },
+  chipRow: { flexDirection: "row", gap: 8, marginTop: 10 },
+  chip: { borderRadius: 20 },
   detailCard: {
-    borderRadius: 28,
     marginHorizontal: 20,
-    paddingVertical: 8,
-    backgroundColor: "#ffffff",
+    borderRadius: 28,
+    elevation: 2,
   },
-  section: {
-    marginTop: 20,
-  },
-  value: {
-    marginTop: 8,
-    color: "#1d1d1f",
-  },
-  description: {
-    marginTop: 8,
-    color: "#474747",
-  },
-  actionArea: {
-    paddingHorizontal: 20,
-    paddingTop: 24,
-  },
-  button: {
-    borderRadius: 20,
-    marginBottom: 12,
-  },
+  value: { marginTop: 6, marginBottom: 4 },
+  divider: { marginVertical: 14 },
+  actionArea: { paddingHorizontal: 20, paddingTop: 20, paddingBottom: 32 },
+  sectionLabel: { marginBottom: 12, letterSpacing: 0.5 },
+  button: { borderRadius: 20, marginBottom: 10 },
 });

@@ -4,6 +4,7 @@ import { useTheme } from "react-native-paper";
 import { CoursesScreen } from "../screens/CoursesScreen";
 import { HomeScreen } from "../screens/HomeScreen";
 import { ProfileScreen } from "../screens/ProfileScreen";
+import { SettingsScreen } from "../screens/SettingsScreen";
 import { BottomTabParamList } from "../types";
 
 const Tab = createBottomTabNavigator<BottomTabParamList>();
@@ -33,7 +34,9 @@ export function BottomTabs() {
               ? "home"
               : route.name === "CoursesScreen"
               ? "book-open-page-variant"
-              : "account-circle";
+              : route.name === "ProfileScreen"
+              ? "account-circle"
+              : "cog";
           return <MaterialCommunityIcons name={iconName} size={size} color={color} />;
         },
       })}
@@ -41,6 +44,7 @@ export function BottomTabs() {
       <Tab.Screen name="HomeScreen" component={HomeScreen} options={{ title: "Home" }} />
       <Tab.Screen name="CoursesScreen" component={CoursesScreen} options={{ title: "Mata Kuliah" }} />
       <Tab.Screen name="ProfileScreen" component={ProfileScreen} options={{ title: "Profil" }} />
+      <Tab.Screen name="SettingsScreen" component={SettingsScreen} options={{ title: "Pengaturan" }} />
     </Tab.Navigator>
   );
 }
