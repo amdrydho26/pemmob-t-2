@@ -2,14 +2,6 @@
 // AppContext.tsx
 // Global State Management menggunakan React Context
 // Persistence: AsyncStorage Only
-//
-// v2: Tambahan fitur Networking
-//   - isOnline: status koneksi internet
-//   - isSyncing: loading state saat sync
-//   - error: pesan error terakhir
-//   - syncCourses(): sinkronisasi dari server
-//   - fetchCourses(): fetch data dari context / storage
-//   - postCourse(): POST ke server lalu simpan lokal
 // ============================================================
 
 import React, {
@@ -17,23 +9,16 @@ import React, {
   useCallback,
   useContext,
   useEffect,
-  useRef,
   useState,
 } from "react";
-import { AppState, AppStateStatus } from "react-native";
 
 import asyncStorage from "../storage/asyncStorage";
 import { Course, Profile, Settings } from "../types";
-import { subscribeToNetworkChanges, isConnected } from "../services/networkService";
-import { syncCourses as doSyncCourses } from "../services/syncService";
-import { postCourseToServer } from "../api/courseApi";
 
 const defaultSettings: Settings = {
   darkMode: false,
   notifications: true,
 };
-
-// ── Context Shape ─────────────────────────────────────────────
 
 type AppContextShape = {
   courses: Course[];
@@ -41,12 +26,6 @@ type AppContextShape = {
   settings: Settings;
   loading: boolean;
 
-  // === State baru v2 ===
-  isOnline: boolean;
-  isSyncing: boolean;
-  error: string | null;
-
-  // === CRUD lama (tidak berubah) ===
   setCourses: (courses: Course[]) => void;
   addCourse: (course: Course) => void;
   updateCourse: (course: Course) => void;
@@ -57,16 +36,6 @@ type AppContextShape = {
 
   reload: () => Promise<void>;
   resetAll: () => Promise<void>;
-
-  // === Fungsi baru v2 ===
-  /** Sinkronisasi mata kuliah dari server, merge dengan data lokal */
-  syncCourses: () => Promise<{ success: boolean; message: string }>;
-  /** Fetch ulang data dari AsyncStorage ke state */
-  fetchCourses: () => Promise<void>;
-  /** POST mata kuliah ke server + simpan lokal */
-  postCourse: (course: Course) => Promise<{ success: boolean; message: string }>;
-  /** Clear error state */
-  clearError: () => void;
 };
 
 const AppContext = createContext<AppContextShape | undefined>(
@@ -84,15 +53,6 @@ export const AppProvider: React.FC<{
     useState<Settings>(defaultSettings);
 
   const [loading, setLoading] = useState(true);
-
-  // === State baru v2 ===
-  const [isOnline, setIsOnline] = useState(false);
-  const [isSyncing, setIsSyncing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  // Ref untuk courses agar tersedia di closure async tanpa stale state
-  const coursesRef = useRef<Course[]>([]);
-  coursesRef.current = courses;
 
   // ==========================================================
   // Load Data
@@ -117,12 +77,11 @@ export const AppProvider: React.FC<{
       setSettingsState(
         loadedSettings ?? defaultSettings
       );
-    } catch (err) {
+    } catch (error) {
       console.warn(
         "AppContext load error:",
-        err
+        error
       );
-      setError("Gagal memuat data lokal.");
     } finally {
       setLoading(false);
     }
@@ -133,88 +92,40 @@ export const AppProvider: React.FC<{
   }, [load]);
 
   // ==========================================================
-  // Network Status – Subscribe NetInfo
-  // ==========================================================
-
-  useEffect(() => {
-    // Set status awal
-    isConnected().then(setIsOnline).catch(() => setIsOnline(false));
-
-    // Subscribe perubahan koneksi
-    const unsubscribe = subscribeToNetworkChanges((online) => {
-      setIsOnline(online);
-    });
-
-    return () => unsubscribe();
-  }, []);
-
-  // ==========================================================
-  // AppState – Auto sync saat kembali ke foreground
-  // ==========================================================
-
-  const appStateRef = useRef<AppStateStatus>(AppState.currentState);
-
-  useEffect(() => {
-    const subscription = AppState.addEventListener(
-      "change",
-      async (nextAppState: AppStateStatus) => {
-        const wasBackground =
-          appStateRef.current === "background" ||
-          appStateRef.current === "inactive";
-        const nowActive = nextAppState === "active";
-
-        if (wasBackground && nowActive) {
-          console.log("[AppContext] App returned to foreground – auto sync");
-          // Jalankan sync di background tanpa block UI
-          doSyncCourses((merged) => {
-            setCoursesState(merged);
-          }).catch((e) =>
-            console.warn("[AppContext] foreground sync error:", e)
-          );
-        }
-
-        appStateRef.current = nextAppState;
-      }
-    );
-
-    return () => subscription.remove();
-  }, []);
-
-  // ==========================================================
   // Persist Courses
   // ==========================================================
 
   const persistCourses = async (
-    updated: Course[]
+    courses: Course[]
   ) => {
     try {
       await asyncStorage.saveCoursesToAsync(
-        updated
+        courses
       );
-    } catch (err) {
+    } catch (error) {
       console.warn(
         "persist courses error",
-        err
+        error
       );
     }
   };
 
   // ==========================================================
-  // Courses CRUD (tidak berubah dari versi lama)
+  // Courses CRUD
   // ==========================================================
 
   const setCourses = (
-    updated: Course[]
+    courses: Course[]
   ) => {
-    setCoursesState(updated);
-    persistCourses(updated);
+    setCoursesState(courses);
+    persistCourses(courses);
   };
 
   const addCourse = (
     course: Course
   ) => {
     const updated = [
-      ...coursesRef.current,
+      ...courses,
       course,
     ];
 
@@ -225,7 +136,7 @@ export const AppProvider: React.FC<{
   const updateCourse = (
     course: Course
   ) => {
-    const updated = coursesRef.current.map(
+    const updated = courses.map(
       (item) =>
         item.id === course.id
           ? course
@@ -239,7 +150,7 @@ export const AppProvider: React.FC<{
   const deleteCourse = (
     id: string
   ) => {
-    const updated = coursesRef.current.filter(
+    const updated = courses.filter(
       (item) => item.id !== id
     );
 
@@ -259,10 +170,10 @@ export const AppProvider: React.FC<{
     if (profile) {
       asyncStorage
         .saveProfileToAsync(profile)
-        .catch((err) =>
+        .catch((error) =>
           console.warn(
             "persist profile error",
-            err
+            error
           )
         );
     }
@@ -273,16 +184,16 @@ export const AppProvider: React.FC<{
   // ==========================================================
 
   const setSettings = (
-    updated: Settings
+    settings: Settings
   ) => {
-    setSettingsState(updated);
+    setSettingsState(settings);
 
     asyncStorage
-      .saveSettingsToAsync(updated)
-      .catch((err) =>
+      .saveSettingsToAsync(settings)
+      .catch((error) =>
         console.warn(
           "persist settings error",
-          err
+          error
         )
       );
   };
@@ -301,99 +212,13 @@ export const AppProvider: React.FC<{
       setSettingsState(
         defaultSettings
       );
-      setError(null);
-    } catch (err) {
+    } catch (error) {
       console.warn(
         "resetAll error",
-        err
+        error
       );
     }
   };
-
-  // ==========================================================
-  // Fungsi Baru v2 – Networking
-  // ==========================================================
-
-  /**
-   * Sinkronisasi dari server. Update state setelah selesai.
-   */
-  const syncCourses = async (): Promise<{ success: boolean; message: string }> => {
-    if (isSyncing) {
-      return { success: false, message: "Sinkronisasi sedang berjalan..." };
-    }
-
-    setIsSyncing(true);
-    setError(null);
-
-    try {
-      const result = await doSyncCourses((merged) => {
-        setCoursesState(merged);
-      });
-
-      if (!result.success) {
-        setError(result.message);
-      }
-
-      return { success: result.success, message: result.message };
-    } catch (err) {
-      const message = err instanceof Error ? err.message : "Gagal sinkronisasi";
-      setError(message);
-      return { success: false, message };
-    } finally {
-      setIsSyncing(false);
-    }
-  };
-
-  /**
-   * Fetch ulang data dari AsyncStorage ke state React.
-   */
-  const fetchCourses = async (): Promise<void> => {
-    try {
-      const loaded = await asyncStorage.getCoursesFromAsync();
-      setCoursesState(loaded ?? []);
-    } catch (err) {
-      console.warn("[AppContext] fetchCourses error:", err);
-      setError("Gagal memuat data mata kuliah.");
-    }
-  };
-
-  /**
-   * POST mata kuliah ke server. Jika online: POST dulu, lalu simpan lokal.
-   * Jika offline atau POST gagal: tetap simpan lokal (offline-first).
-   */
-  const postCourse = async (
-    course: Course
-  ): Promise<{ success: boolean; message: string }> => {
-    // Simpan lokal terlebih dahulu (offline-first)
-    addCourse(course);
-
-    if (!isOnline) {
-      return {
-        success: true,
-        message: "Disimpan secara lokal (offline).",
-      };
-    }
-
-    // Coba POST ke server
-    try {
-      await postCourseToServer(course);
-      return {
-        success: true,
-        message: "Mata kuliah berhasil disimpan dan dikirim ke server.",
-      };
-    } catch (err) {
-      const message =
-        err instanceof Error ? err.message : "Gagal POST ke server";
-      console.warn("[AppContext] postCourse server error:", message);
-      // Data sudah tersimpan lokal, jadi ini bukan error fatal
-      return {
-        success: true,
-        message: `Disimpan lokal. Server tidak dapat dijangkau: ${message}`,
-      };
-    }
-  };
-
-  const clearError = () => setError(null);
 
   return (
     <AppContext.Provider
@@ -402,10 +227,6 @@ export const AppProvider: React.FC<{
         profile,
         settings,
         loading,
-
-        isOnline,
-        isSyncing,
-        error,
 
         setCourses,
         addCourse,
@@ -417,11 +238,6 @@ export const AppProvider: React.FC<{
 
         reload: load,
         resetAll,
-
-        syncCourses,
-        fetchCourses,
-        postCourse,
-        clearError,
       }}
     >
       {children}

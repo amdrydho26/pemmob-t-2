@@ -5,13 +5,12 @@
 // ============================================================
 
 import React, { useEffect, useState } from "react";
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from "react-native";
+import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from "react-native";
 import {
   Button,
   HelperText,
   Modal,
   Portal,
-  Snackbar,
   Text,
   TextInput,
   useTheme,
@@ -40,15 +39,11 @@ export function CourseFormModal({
   editCourse,
 }: CourseFormModalProps) {
   const theme = useTheme();
-  const { addCourse, updateCourse, postCourse } = useAppContext();
+  const { addCourse, updateCourse } = useAppContext();
 
   const [form, setForm] = useState<CourseFormData>(EMPTY_FORM);
   const [errors, setErrors] = useState<Partial<CourseFormData>>({});
   const [saving, setSaving] = useState(false);
-
-  // Snackbar untuk feedback server
-  const [snackVisible, setSnackVisible] = useState(false);
-  const [snackMessage, setSnackMessage] = useState("");
 
   const isEdit = !!editCourse;
 
@@ -107,27 +102,15 @@ export function CourseFormModal({
       };
 
       if (isEdit) {
-        // Mode Edit: update lokal saja
         updateCourse(courseData);
-        onDismiss();
       } else {
-        // Mode Tambah: simpan lokal + POST ke server
-        const result = await postCourse(courseData);
-
-        // Jika ada pesan tentang server error, tampilkan snackbar
-        if (result.message && result.message.includes("Server tidak")) {
-          setSnackMessage(result.message);
-          setSnackVisible(true);
-          // Tunda dismiss agar snackbar sempat terlihat
-          setTimeout(() => onDismiss(), 3500);
-        } else {
-          onDismiss();
-        }
+        addCourse(courseData);
       }
+
+      onDismiss();
     } catch (e) {
+      Alert.alert("Error", "Gagal menyimpan data. Silakan coba lagi.");
       console.warn("CourseFormModal submit error", e);
-      setSnackMessage("Gagal menyimpan data. Silakan coba lagi.");
-      setSnackVisible(true);
     } finally {
       setSaving(false);
     }
@@ -255,22 +238,6 @@ export function CourseFormModal({
           </ScrollView>
         </KeyboardAvoidingView>
       </Modal>
-
-      {/* Snackbar feedback server error - di dalam Portal agar z-index benar */}
-      <Snackbar
-        visible={snackVisible}
-        onDismiss={() => setSnackVisible(false)}
-        duration={3000}
-        style={{ backgroundColor: theme.colors.surfaceVariant }}
-        action={{
-          label: "OK",
-          onPress: () => setSnackVisible(false),
-        }}
-      >
-        <Text style={{ color: theme.colors.onSurfaceVariant, fontSize: 13 }}>
-          {snackMessage}
-        </Text>
-      </Snackbar>
     </Portal>
   );
 }
